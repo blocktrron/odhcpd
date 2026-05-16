@@ -1321,6 +1321,8 @@ proceed:
 				}
 			} else {
 				/* Clean up failed assignment */
+				if (first == a)
+					first = NULL;
 				dhcpv6_free_lease(a);
 				a = NULL;
 			}
