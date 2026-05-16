@@ -590,9 +590,13 @@ static size_t build_ia(uint8_t *buf, size_t buflen, uint16_t status,
 			.len = htons(sizeof(o_status) - DHCPV6_OPT_HDR_SIZE),
 			.val = htons(status),
 		};
+		size_t status_len = sizeof(o_status);
+
+		if (buflen < ia_len + status_len)
+			return 0;
 
 		memcpy(buf + ia_len, &o_status, sizeof(o_status));
-		ia_len += sizeof(o_status);
+		ia_len += status_len;
 
 		o_ia.len = htons(ia_len - DHCPV6_OPT_HDR_SIZE);
 		memcpy(buf, &o_ia, sizeof(o_ia));
@@ -1244,33 +1248,39 @@ proceed:
 			/* Reconfigure Accept */
 			if (accept_reconf && assigned && !first &&
 				hdr->msg_type != DHCPV6_MSG_REBIND) {
-
 				size_t handshake_len = 4;
-				buf[0] = 0;
-				buf[1] = DHCPV6_OPT_RECONF_ACCEPT;
-				buf[2] = 0;
-				buf[3] = 0;
+				size_t needed_len = handshake_len;
 
-				if (hdr->msg_type == DHCPV6_MSG_REQUEST) {
-					struct dhcpv6_auth_reconfigure auth = {
-						htons(DHCPV6_OPT_AUTH),
-						htons(sizeof(auth) - DHCPV6_OPT_HDR_SIZE),
-						3, 1, 0,
-						{htonl(time(NULL)), htonl(++serial)},
-						1,
-						{0}
-					};
+				if (hdr->msg_type == DHCPV6_MSG_REQUEST)
+					needed_len += sizeof(struct dhcpv6_auth_reconfigure);
 
-					memcpy(auth.key, a->key, sizeof(a->key));
-					memcpy(buf + handshake_len, &auth, sizeof(auth));
-					handshake_len += sizeof(auth);
+				if (buflen >= needed_len) {
+					buf[0] = 0;
+					buf[1] = DHCPV6_OPT_RECONF_ACCEPT;
+					buf[2] = 0;
+					buf[3] = 0;
+
+					if (hdr->msg_type == DHCPV6_MSG_REQUEST) {
+						struct dhcpv6_auth_reconfigure auth = {
+							htons(DHCPV6_OPT_AUTH),
+							htons(sizeof(auth) - DHCPV6_OPT_HDR_SIZE),
+							3, 1, 0,
+							{htonl(time(NULL)), htonl(++serial)},
+							1,
+							{0}
+						};
+
+						memcpy(auth.key, a->key, sizeof(a->key));
+						memcpy(buf + handshake_len, &auth, sizeof(auth));
+						handshake_len += sizeof(auth);
+					}
+
+					buf += handshake_len;
+					buflen -= handshake_len;
+					response_len += handshake_len;
+
+					first = a;
 				}
-
-				buf += handshake_len;
-				buflen -= handshake_len;
-				response_len += handshake_len;
-
-				first = a;
 			}
 
 			ia_response_len = build_ia(
